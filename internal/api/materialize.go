@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,12 +41,36 @@ func (s *Server) handleMaterializeEnv(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stack is required", http.StatusBadRequest)
 		return
 	}
+	key := keyFrom(r)
+	if !key.admin {
+		if req.OutPath != "" {
+			s.refuse(w, key, "materialize", req.Stack, "out_path needs a full-access key")
+			return
+		}
+		if !key.AllowsStack(req.Stack) {
+			s.refuse(w, key, "materialize", req.Stack, "this key can't use stack "+req.Stack)
+			return
+		}
+	}
 
 	// Parse env_content for op:// references
 	refs, err := resolver.ScanEnvFile(strings.NewReader(req.EnvContent))
 	if err != nil {
 		log.Error().Err(err).Str("stack", req.Stack).Msg("materialize: failed to scan env content")
 		http.Error(w, "failed to scan env content: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// Every ref must be allowed before anything is resolved or cached
+	var denied []string
+	for raw, ref := range refs {
+		if !key.AllowsRef(ref.Vault, ref.Item, ref.Field) {
+			denied = append(denied, raw)
+		}
+	}
+	if len(denied) > 0 {
+		sort.Strings(denied)
+		s.refuse(w, key, "materialize", req.Stack, "this key can't read "+strings.Join(denied, ", "))
 		return
 	}
 
@@ -110,6 +135,7 @@ func (s *Server) handleMaterializeEnv(w http.ResponseWriter, r *http.Request) {
 		s.auditor.Log(audit.Entry{
 			Action:     "materialize",
 			Stack:      req.Stack,
+			Key:        key.Name,
 			Provider:   provider,
 			CacheHit:   result.CacheHits > 0 && result.Resolved == 0,
 			DurationMs: result.DurationMs,
@@ -118,6 +144,7 @@ func (s *Server) handleMaterializeEnv(w http.ResponseWriter, r *http.Request) {
 
 	log.Info().
 		Str("stack", req.Stack).
+		Str("key", key.Name).
 		Str("out", req.OutPath).
 		Int("resolved", result.Resolved).
 		Int("cache_hits", result.CacheHits).

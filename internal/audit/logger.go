@@ -13,6 +13,7 @@ type Entry struct {
 	Timestamp   time.Time `json:"ts"`
 	Action      string    `json:"action"`
 	Stack       string    `json:"stack"`
+	Key         string    `json:"key,omitempty"` // API key name ("admin" for HERALD_API_TOKEN)
 	Secret      string    `json:"secret"`
 	Provider    string    `json:"provider"`
 	Delivery    []string  `json:"delivery,omitempty"`
