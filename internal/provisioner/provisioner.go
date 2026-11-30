@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -24,7 +25,12 @@ type ProvisionRequest struct {
 	Item     string               // item title (e.g. "herald-test")
 	Category string               // "login", "api_credentials", or "secure_note" (default: "login")
 	Fields   map[string]FieldSpec // field name → spec
+	// CreateOnly fails with ErrItemExists instead of updating an item that already exists.
+	CreateOnly bool
 }
+
+// ErrItemExists is returned for a CreateOnly request when the item is already there.
+var ErrItemExists = errors.New("item already exists")
 
 // ProvisionResult is returned after successful provisioning.
 type ProvisionResult struct {
@@ -76,6 +82,9 @@ func (p *Provisioner) Provision(ctx context.Context, req ProvisionRequest) (Prov
 		return ProvisionResult{}, fmt.Errorf("check existing item: %w", err)
 	}
 	if existingID != "" {
+		if req.CreateOnly {
+			return ProvisionResult{}, fmt.Errorf("op://%s/%s: %w", req.Vault, req.Item, ErrItemExists)
+		}
 		return p.upsertExistingItem(ctx, vaultID, existingID, req)
 	}
 

@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -120,5 +121,22 @@ func TestConnectErrorIncludesMessage(t *testing.T) {
 		Vault: "HomeLab", Item: "homelab-nodes", Fields: map[string]FieldSpec{"k": {Value: "v"}}})
 	if err == nil || !strings.Contains(err.Error(), "HTTP 400: Validation: (validateVaultItem failed)") {
 		t.Errorf("error should carry Connect's message, got %v", err)
+	}
+}
+
+func TestConnectCreateOnlyRefusesExisting(t *testing.T) {
+	var put map[string]any
+	srv := fakeConnect(t, 200, "", &put)
+	defer srv.Close()
+	p := NewConnectProvisioner(srv.URL, "t")
+	_, err := p.Provision(context.Background(), ProvisionRequest{
+		Vault: "HomeLab", Item: "homelab-nodes", CreateOnly: true,
+		Fields: map[string]FieldSpec{"password": {Value: "x"}},
+	})
+	if !errors.Is(err, ErrItemExists) {
+		t.Fatalf("err = %v", err)
+	}
+	if put != nil {
+		t.Fatal("existing item was updated")
 	}
 }
