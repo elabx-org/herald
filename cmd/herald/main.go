@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,6 +22,10 @@ import (
 func main() {
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnix
 	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr})
+
+	if len(os.Args) > 1 && os.Args[1] == "new-key" {
+		os.Exit(runNewKey(os.Args[2:], os.Stdout, os.Stderr, provisionerFromEnv))
+	}
 
 	cfg, err := config.Load(os.Getenv("HERALD_CONFIG"))
 	if err != nil {
@@ -85,18 +90,10 @@ func main() {
 	}
 
 	// Wire provisioner — prefer Connect (no rate limits, Write access)
-	if url := os.Getenv("OP_CONNECT_SERVER_URL"); url != "" {
-		if token := os.Getenv("OP_CONNECT_TOKEN"); token != "" {
-			srv.SetProvisioner(provisioner.NewConnectProvisioner(url, token))
-			log.Info().Str("url", url).Msg("connect provisioner initialized")
-		} else {
-			log.Warn().Msg("OP_CONNECT_SERVER_URL set but OP_CONNECT_TOKEN missing — /v1/provision unavailable")
-		}
-	} else if p, err := provisioner.New(); err == nil {
+	if p, err := provisionerFromEnv(); err == nil {
 		srv.SetProvisioner(p)
-		log.Info().Msg("sdk provisioner initialized")
 	} else {
-		log.Warn().Err(err).Msg("OP_PROVISION_TOKEN not set — /v1/provision unavailable")
+		log.Warn().Err(err).Msg("/v1/provision unavailable")
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -128,4 +125,23 @@ func main() {
 	if err := srv.Start(ctx); err != nil {
 		log.Fatal().Err(err).Msg("server exited with error")
 	}
+}
+
+// provisionerFromEnv builds the 1Password writer: Connect when configured, else the
+// OP_PROVISION_TOKEN service account.
+func provisionerFromEnv() (provisioner.Provisionable, error) {
+	if url := os.Getenv("OP_CONNECT_SERVER_URL"); url != "" {
+		token := os.Getenv("OP_CONNECT_TOKEN")
+		if token == "" {
+			return nil, fmt.Errorf("OP_CONNECT_SERVER_URL set but OP_CONNECT_TOKEN missing")
+		}
+		log.Info().Str("url", url).Msg("connect provisioner initialized")
+		return provisioner.NewConnectProvisioner(url, token), nil
+	}
+	p, err := provisioner.New()
+	if err != nil {
+		return nil, err
+	}
+	log.Info().Msg("sdk provisioner initialized")
+	return p, nil
 }

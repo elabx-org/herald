@@ -89,6 +89,9 @@ func (p *ConnectProvisioner) Provision(ctx context.Context, req ProvisionRequest
 	}
 
 	if existingID != "" {
+		if req.CreateOnly {
+			return ProvisionResult{}, fmt.Errorf("op://%s/%s: %w", req.Vault, req.Item, ErrItemExists)
+		}
 		return p.upsert(ctx, vaultID, existingID, req)
 	}
 	return p.create(ctx, vaultID, req)

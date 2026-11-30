@@ -16,7 +16,7 @@ token's SHA-256, never the token, so it isn't secret:
 ```yaml
 keys:
   - name: grocassist
-    token_sha256: 3f1c…            # sha256 of the token; scripts/new-api-key.sh makes both
+    token_sha256: 3f1c…            # sha256 of the token; `herald new-key` makes both
     allow_refs:
       - op://HomeLab/Tesco/token   # a field; op://HomeLab/Tesco/ = the whole item; op://HomeLab/ = the vault
     stacks: [grocassist]           # optional; defaults to a stack named after the key
@@ -35,6 +35,23 @@ cover `op://HomeLab/TescoOld/x`. Refusals return `403` with the refused refs or 
 values) and are written to the audit log as `materialize-denied`, `provision-denied` or
 `rotate-denied`. Unknown tokens return `401`. With neither `HERALD_API_TOKEN` nor any keys set,
 the API stays open, as before.
+
+#### Creating a key: `herald new-key`
+
+Run it inside the Herald container, which already has 1Password write access:
+
+```sh
+docker exec herald /herald new-key grocassist --vault HomeLab --item grocassist-herald-key \
+  --allow op://HomeLab/Tesco/token [--can materialize] [--stacks grocassist] [--keys-file /data/keys.yaml]
+```
+
+It generates the token in memory, saves it to 1Password as `op://HomeLab/grocassist-herald-key/password`
+(a new item; it refuses an item that already exists), appends the hash entry to the keys file
+(`--keys-file`, else `HERALD_KEYS_FILE`, else `/data/keys.yaml`; created if missing, comments
+kept) and prints that entry. The token is never printed or logged. Everything is validated
+before 1Password is written. Restart Herald to load the key (and set `HERALD_KEYS_FILE` the
+first time). The app then reads its key from 1Password. `scripts/new-api-key.sh` does the same
+from a machine with the `op` CLI, printing the entry instead of writing it.
 
 ---
 
