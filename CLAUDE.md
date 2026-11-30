@@ -29,6 +29,7 @@ CGO_ENABLED=1 go build ./cmd/herald/   # full server build (CGO required)
 | Variable | Purpose |
 |---|---|
 | `HERALD_API_TOKEN` | Bearer token for protected API routes (optional — no auth if unset) |
+| `HERALD_KEYS_FILE` | YAML file of scoped API keys (token hashes, allowed `op://` prefixes, stacks, capabilities) — see docs/api.md |
 | `HERALD_CONFIG` | Path to YAML config file |
 | `HERALD_CACHE_KEY` | Enables encrypted bbolt cache (cache disabled if unset) |
 | `HERALD_CACHE_DATA_PATH` | bbolt file path (default `/data/cache.db`) |

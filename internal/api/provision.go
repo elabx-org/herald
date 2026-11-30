@@ -30,12 +30,6 @@ type provisionResponse struct {
 }
 
 func (s *Server) handleProvision(w http.ResponseWriter, r *http.Request) {
-	p := s.prov
-	if p == nil {
-		http.Error(w, "provisioning unavailable: OP_PROVISION_TOKEN not configured", http.StatusServiceUnavailable)
-		return
-	}
-
 	var req provisionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -51,6 +45,21 @@ func (s *Server) handleProvision(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Fields) == 0 {
 		http.Error(w, "at least one field is required", http.StatusBadRequest)
+		return
+	}
+
+	if key := keyFrom(r); !key.admin {
+		for name := range req.Fields {
+			if !key.AllowsRef(req.Vault, req.Item, name) {
+				s.refuse(w, key, "provision", "", "this key can't write op://"+req.Vault+"/"+req.Item+"/"+name)
+				return
+			}
+		}
+	}
+
+	p := s.prov
+	if p == nil {
+		http.Error(w, "provisioning unavailable: OP_PROVISION_TOKEN not configured", http.StatusServiceUnavailable)
 		return
 	}
 

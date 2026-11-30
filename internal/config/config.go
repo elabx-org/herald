@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 
@@ -8,7 +9,10 @@ import (
 )
 
 type Config struct {
-	APIToken string `yaml:"-"` // from HERALD_API_TOKEN env
+	APIToken string `yaml:"-"` // from HERALD_API_TOKEN env; a full-access key named "admin"
+
+	// Scoped API keys (see keys.go), from `keys:` here and/or the file in HERALD_KEYS_FILE.
+	Keys []KeyConfig `yaml:"keys"`
 
 	Server struct {
 		Host string `yaml:"host"`
@@ -145,6 +149,16 @@ func Load(path string) (*Config, error) {
 		if d, err := strconv.Atoi(v); err == nil {
 			cfg.Audit.RetentionDays = d
 		}
+	}
+	if v := os.Getenv("HERALD_KEYS_FILE"); v != "" {
+		keys, err := LoadKeysFile(v)
+		if err != nil {
+			return nil, fmt.Errorf("HERALD_KEYS_FILE: %w", err)
+		}
+		cfg.Keys = append(cfg.Keys, keys...)
+	}
+	if err := ValidateKeys(cfg.Keys); err != nil {
+		return nil, err
 	}
 
 	return cfg, nil

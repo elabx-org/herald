@@ -6,6 +6,36 @@ Herald exposes a JSON HTTP API on port `8765`. All endpoints except `/ping`, `GE
 Authorization: Bearer <HERALD_API_TOKEN>
 ```
 
+### Scoped API keys
+
+`HERALD_API_TOKEN` is a full-access key (it appears as `admin` in logs and the audit log).
+Apps that only need a few secrets get a **scoped key** instead, listed in a YAML file that
+`HERALD_KEYS_FILE` points at (or under `keys:` in `HERALD_CONFIG`). The file holds each
+token's SHA-256, never the token, so it isn't secret:
+
+```yaml
+keys:
+  - name: grocassist
+    token_sha256: 3f1c…            # sha256 of the token; scripts/new-api-key.sh makes both
+    allow_refs:
+      - op://HomeLab/Tesco/token   # a field; op://HomeLab/Tesco/ = the whole item; op://HomeLab/ = the vault
+    stacks: [grocassist]           # optional; defaults to a stack named after the key
+    can: [materialize]             # materialize | provision | rotate | admin
+```
+
+| Request | Needs |
+|---|---|
+| `POST /v1/materialize/env` | `materialize`; the stack in `stacks`; **every** `op://` ref inside an `allow_refs` prefix (one ref outside refuses the whole request, before anything is resolved); `out_path` only with `admin` |
+| `POST /v1/provision` | `provision`; every field `op://vault/item/field` allowed |
+| `POST /v1/rotate/{vault}/{itemID}` | `rotate`; a prefix covering the whole item (`op://vault/item/` or the vault) |
+| `POST /v1/rotate/{itemID}`, `/v1/audit`, `/v1/inventory*`, `/v1/cache*` | `admin` |
+
+Prefixes match whole path segments and are case-sensitive: `op://HomeLab/Tesco/` doesn't
+cover `op://HomeLab/TescoOld/x`. Refusals return `403` with the refused refs or stack (never
+values) and are written to the audit log as `materialize-denied`, `provision-denied` or
+`rotate-denied`. Unknown tokens return `401`. With neither `HERALD_API_TOKEN` nor any keys set,
+the API stays open, as before.
+
 ---
 
 ## `GET /v1/stats`

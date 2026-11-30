@@ -31,6 +31,10 @@ type Server struct {
 	prov    provisioner.Provisionable
 	index   *Index
 
+	keys         []*Key // HERALD_API_TOKEN ("admin") plus the scoped keys
+	authDisabled bool   // no token and no keys: the API is open, every request acts as admin
+	openKey      *Key
+
 	healthMu        sync.RWMutex
 	healthCached    *HealthResponse
 	healthCheckedAt time.Time
@@ -49,6 +53,16 @@ func NewServer(cfg *config.Config, manager *provider.Manager) *Server {
 		manager: manager,
 		index:   NewIndex(),
 	}
+	if cfg.APIToken != "" {
+		s.keys = append(s.keys, adminKey(cfg.APIToken))
+	}
+	for _, kc := range cfg.Keys {
+		if k, ok := keyFromConfig(kc); ok {
+			s.keys = append(s.keys, k)
+		}
+	}
+	s.authDisabled = cfg.APIToken == "" && len(cfg.Keys) == 0
+	s.openKey = &Key{Name: "admin", admin: true}
 	s.router = chi.NewRouter()
 	s.router.Use(middleware.RequestID)
 	s.router.Use(middleware.Recoverer)
@@ -107,15 +121,20 @@ func (s *Server) mountRoutes() {
 				next.ServeHTTP(w, r)
 			})
 		})
-		r.Post("/v1/materialize/env", s.handleMaterializeEnv)
-		r.Post("/v1/provision", s.handleProvision)
-		r.Get("/v1/audit", s.handleAudit)
-		r.Get("/v1/inventory", s.handleInventory)
-		r.Get("/v1/inventory/{stack}", s.handleInventoryStack)
-		r.Post("/v1/rotate/{itemID}", s.handleRotate)
-		r.Post("/v1/rotate/{vault}/{itemID}", s.handleRotateVaultItem)
-		r.Delete("/v1/cache/{stack}", s.handleCacheDelete)
-		r.Delete("/v1/cache", s.handleCacheFlush)
+		// Scoped keys are further limited inside the handlers (refs, stacks, items).
+		r.With(s.requireCap("materialize")).Post("/v1/materialize/env", s.handleMaterializeEnv)
+		r.With(s.requireCap("provision")).Post("/v1/provision", s.handleProvision)
+		r.With(s.requireCap("rotate")).Post("/v1/rotate/{vault}/{itemID}", s.handleRotateVaultItem)
+		// These see or touch every stack, so they need a full-access key.
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireCap("admin"))
+			r.Get("/v1/audit", s.handleAudit)
+			r.Get("/v1/inventory", s.handleInventory)
+			r.Get("/v1/inventory/{stack}", s.handleInventoryStack)
+			r.Post("/v1/rotate/{itemID}", s.handleRotate) // no vault, so it can't be scoped
+			r.Delete("/v1/cache/{stack}", s.handleCacheDelete)
+			r.Delete("/v1/cache", s.handleCacheFlush)
+		})
 	})
 }
 

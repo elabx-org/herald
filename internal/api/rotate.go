@@ -25,6 +25,10 @@ func (s *Server) handleRotateReal(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRotateVaultItemReal(w http.ResponseWriter, r *http.Request) {
 	vault := chi.URLParam(r, "vault")
 	itemID := chi.URLParam(r, "itemID")
+	if key := keyFrom(r); !key.AllowsItem(vault, itemID) {
+		s.refuse(w, key, "rotate", "", "this key can't rotate "+vault+"/"+itemID)
+		return
+	}
 	s.doRotate(w, r, vault, itemID)
 }
 
@@ -64,6 +68,7 @@ func (s *Server) doRotate(w http.ResponseWriter, r *http.Request, vault, itemID 
 					Action:      "rotate",
 					Stack:       stack,
 					Secret:      itemID,
+					Key:         keyFrom(r).Name,
 					TriggeredBy: "rotation-webhook",
 					Timestamp:   time.Now().UTC(),
 				})
